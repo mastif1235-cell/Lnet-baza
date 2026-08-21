@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14181C">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>LNET BAZA</title>
+<link rel="stylesheet" href="styles.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.telegram.org https://script.google.com https://script.googleusercontent.com; font-src 'self' data:; media-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+</head>
+<body>
+<div id="lockScreen" class="hidden" style="position:fixed; inset:0; z-index:9999; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center;">
+  <div style="font-size:40px; margin-bottom:14px;">🔒</div>
+  <div style="font-size:17px; font-weight:700; margin-bottom:20px;">LNET BAZA заблоковано</div>
+  <button type="button" class="btn btn-accent btn-block hidden" id="lockBiometricBtn" style="max-width:320px; margin-bottom:14px;">🔓 Відбиток пальця</button>
+  <div style="width:100%; max-width:320px;">
+    <input type="password" id="lockPasswordInput" placeholder="Пароль" autocomplete="off" style="text-align:center; font-size:18px; letter-spacing:2px;">
+    <button type="button" class="btn btn-accent btn-block" id="lockUnlockBtn" style="margin-top:10px;">Розблокувати</button>
+    <div id="lockErrorMsg" style="color:var(--danger); font-size:13px; margin-top:10px; min-height:16px;"></div>
+  </div>
+</div>
+<div id="app">
+
+  <header class="topbar">
+    <div class="topbar-title" id="screenTitle">Заявки</div>
+    <div class="row" style="gap:10px;">
+      <span class="offline-badge hidden" id="offlineBadge" title="Немає інтернету">📴 Офлайн</span>
+      <span class="sync-dot" id="syncDot" title="Стан синхронізації"></span>
+    </div>
+  </header>
+
+  <main class="screens">
+
+    <!-- ===================== ЕКРАН: ЗАЯВКИ ===================== -->
+    <section id="screen-tickets" class="screen active">
+      <div id="syncQueueBanner" class="hidden" style="padding:8px 12px; border-radius:10px; background:var(--surface-2); border:1px solid var(--warn,#c99a2e); font-size:12.5px; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <span id="syncQueueBannerText"></span>
+        <button type="button" class="btn btn-sm" id="syncQueueRetryBtn" style="min-height:38px; padding:0 12px; font-size:12px;">Повторити</button>
+      </div>
+      <div class="search-row">
+        <input type="search" id="searchInput" placeholder="Пошук за текстом, тегом, датою...">
+        <button class="btn btn-icon" id="filterToggleBtn">🏷️</button>
+        <button class="btn btn-icon" id="addrNavToggleBtn" title="Пошук за адресою: місто → вулиця → будинок">🧭</button>
+        <button class="btn btn-icon" id="calendarToggleBtn">📅</button>
+        <button class="btn btn-icon" id="reportToggleBtn">📊</button>
+      </div>
+
+      <div id="tagFilterPanel" class="panel hidden">
+        <div class="row between" style="margin-bottom:8px;">
+          <strong style="font-size:13px;">Фільтр за тегами</strong>
+          <button class="btn btn-sm btn-ghost" id="clearTagFilterBtn">Скинути</button>
+        </div>
+        <div class="row wrap" id="tagFilterChips"></div>
+      </div>
+
+      <div id="calendarPanel" class="panel hidden">
+        <div class="cal-nav">
+          <button class="btn btn-icon btn-sm" id="calPrevMonth">‹</button>
+          <span id="calMonthLabel"></span>
+          <button class="btn btn-icon btn-sm" id="calNextMonth">›</button>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <div class="datenav" id="dateNavBlock">
+        <button class="btn btn-icon" id="prevDayBtn">‹</button>
+        <div class="date-display">
+          <span id="currentDateDisplay">—</span>
+          <span class="date-sub" id="daySummary"></span>
+        </div>
+        <button type="button" class="btn btn-sm" id="todayBtn">Сьогодні</button>
+        <button class="btn btn-icon" id="nextDayBtn">›</button>
+      </div>
+      <button type="button" class="btn btn-block" id="naryadQueueBtn" style="margin-bottom:10px;">📋 Наряди від диспетчера</button>
+      <div class="row between hidden" id="modeSummaryBlock" style="margin-bottom:10px;">
+        <strong style="font-size:13.5px;" id="modeSummaryText"></strong>
+        <button class="btn btn-sm btn-ghost" id="modeResetBtn">До дня ✕</button>
+      </div>
+
+      <div id="ticketList" class="ticket-list"></div>
+
+      <div class="card">
+        <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">💳 Візитка LNET</strong></div>
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">QR-код на контакти диспетчера — покажіть абоненту, щоб він відсканував і зберіг номери.</div>
+        <button type="button" class="btn btn-block" id="showVizitkaBtn">📇 Показати QR-візитку</button>
+      </div>
+
+      <div class="card hidden" id="quickDialCard" style="margin-bottom:70px;">
+        <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">☎️ Швидкий набір</strong></div>
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Номери з Налаштувань — тап одразу відкриває набір, без пошуку в телефонній книзі.</div>
+        <div id="quickDialButtons" class="row wrap" style="gap:8px;"></div>
+      </div>
+
+      <button type="button" class="fab" id="addTicketFab">＋ Заявка</button>
+    </section>
+
+    <!-- ===================== ЕКРАН: КАЛЬКУЛЯТОР ===================== -->
+    <section id="screen-calculator" class="screen">
+      <div id="calcForm" autocomplete="off">
+
+        <div class="card">
+          <div class="field">
+            <label class="req">Тип роботи</label>
+            <select id="f_type" required>
+              <option value="Підключення">Підключення</option>
+              <option value="Ремонт">Ремонт</option>
+              <option value="Інше">Інше</option>
+            </select>
+          </div>
+          <div class="field hidden" id="otherNoteWrap">
+            <label>Текст нотатки</label>
+            <textarea id="f_otherNote" placeholder="Введіть текст нотатки" style="min-height:90px;"></textarea>
+          </div>
+          <div class="field hidden" id="connectMasterWrap">
+            <label id="connectMasterWrapLabel">Хто підключав <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(для номера договору)</span></label>
+            <div class="row wrap" id="calcMasterChips" style="margin-top:6px;"></div>
+          </div>
+          <div class="field hidden" id="importedRawWrap">
+            <div style="font-size:11.5px; color:var(--text-dim); margin-bottom:6px;">☁️ Ця заявка відновлена з таблиці — оригінальний текст і суму редагуйте тут. Поля «Місто»/«Вулиця»/«Будинок» нижче спочатку порожні, але їх можна заповнити вручну — тоді заявка з'явиться і в навігаторі адрес 🧭.</div>
+            <label>Текст заявки</label>
+            <textarea id="f_rawContent" style="min-height:160px;"></textarea>
+            <label style="margin-top:8px;">Сума, грн</label>
+            <input type="number" id="f_rawSum" min="0" value="0">
+          </div>
+          <div id="fullFormFields">
+          <div class="field">
+            <label>Місто</label>
+            <input type="text" id="f_city" list="cityDatalist" placeholder="Місто / селище" autocomplete="off">
+            <datalist id="cityDatalist"></datalist>
+          </div>
+          <div class="field">
+            <label>Вулиця</label>
+            <input type="text" id="f_street" list="streetDatalist" placeholder="вулиця" autocomplete="off">
+            <datalist id="streetDatalist"></datalist>
+          </div>
+          <div class="row" style="gap:10px;">
+            <div class="field" style="flex:1;">
+              <label>Будинок</label>
+              <input type="text" id="f_house" placeholder="буд." autocomplete="off">
+            </div>
+            <div class="field" style="flex:1;">
+              <label>Квартира</label>
+              <input type="text" id="f_apartment" placeholder="кв." autocomplete="off">
+            </div>
+          </div>
+          <div class="field">
+            <label>Геолокація <span style="color:var(--text-dim); font-weight:400;">(тільки для вас)</span></label>
+            <div class="row">
+              <button type="button" class="btn btn-block" id="geoBtn" title="Додати геолокацію">📍 Додати геолокацію</button>
+            </div>
+            <div id="geoBadge" class="geo-badge hidden">
+              <span id="geoLink" style="font-size:12px; word-break:break-all; color:var(--accent);"></span>
+              <button type="button" id="geoClearBtn" class="btn btn-sm btn-ghost" style="padding:0 10px; min-height:38px; font-size:12px;">✕ Видалити</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>ПІБ клієнта</label>
+            <input type="text" id="f_client" autocomplete="off">
+          </div>
+          <div class="field">
+            <label>Телефон</label>
+            <input type="tel" id="f_phone" inputmode="tel" placeholder="(050)555-55-55" maxlength="14" autocomplete="off">
+          </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label>Дата</label>
+              <div style="position:relative;">
+                <input type="text" id="f_date" placeholder="ДД.ММ.РРРР" readonly style="cursor:pointer;">
+                <input type="date" id="f_dateNative" style="position:absolute; inset:0; width:100%; opacity:0; border:0; padding:0;">
+              </div>
+            </div>
+            <div class="field"><label>Час</label><input type="text" id="f_time" placeholder="ГГ:ХХ"></div>
+          </div>
+        </div>
+
+        <div id="fullFormBlocks">
+        <div class="card" id="calcMacCard">
+          <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">MAC ONU</strong></div>
+          <div class="photo-zone" style="margin-bottom:8px;">
+            <button type="button" class="btn" id="macScanBtn">📷 Сканувати MAC</button>
+          </div>
+          <div class="field"><input type="text" id="f_mac" placeholder="Наприклад: 38D82FB524DA" autocapitalize="characters" maxlength="24"></div>
+          <div id="macHint" style="font-size:11px; color:var(--warn); margin:-6px 0 8px; display:none;">⚠️ Схоже, MAC неповний — очікується 12 символів (0-9, A-F)</div>
+          <div id="macScanModal" class="hidden" style="position:fixed; inset:0; z-index:200; background:#000; display:flex; flex-direction:column;">
+            <video id="macScanVideo" autoplay playsinline muted style="flex:1; width:100%; object-fit:cover; background:#000; min-height:0;"></video>
+            <div style="padding:14px; background:var(--bg,#14181C); max-height:45vh; overflow-y:auto;">
+              <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:10px;" id="macScanHint">Наведіть камеру на штрих-код — знайдені значення з'являться нижче. Наліпка часто має кілька кодів (D-SN, GPON SN, MAC) — оберіть саме те, що підписане "MAC".</div>
+              <div id="macScanResults" style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;"></div>
+              <button type="button" class="btn btn-block" id="macScanCloseBtn">Закрити без вибору</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card hidden" id="contractManualWrap">
+          <div class="field">
+            <label>Номер договору абонента</label>
+            <input type="text" id="f_contractManual" placeholder="Наприклад: 150124-3V" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="card" id="calcCredCard">
+          <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">🔑 Особистий кабінет<span id="credCardDogovorSuffix"> (для договору)</span></strong></div>
+          <div class="field">
+            <label>Логін і пароль <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(вставте як прислав диспетчер — окремими рядками, перший рядок логін, другий пароль)</span></label>
+            <textarea id="f_credRaw" placeholder="90368&#10;88334290" style="min-height:56px;" autocomplete="off"></textarea>
+            <div id="credParsedHint" class="qr-hint" style="text-align:left; margin-top:4px;"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row between" style="margin-bottom:4px;"><strong style="font-size:13.5px;">Фото</strong></div>
+          <div class="photo-zone">
+            <input type="file" id="f_photoInput" accept="image/*" multiple class="hidden">
+            <input type="file" id="f_photoCameraInput" accept="image/*" capture="environment" class="hidden">
+            <div class="row wrap" style="gap:8px;">
+              <button type="button" class="btn" id="photoCameraBtn" style="flex:1;">📷 Камера</button>
+              <button type="button" class="btn" id="photoGalleryBtn" style="flex:1;">🖼️ Галерея</button>
+            </div>
+            <div id="photoPreviewWrap" class="row wrap" style="gap:8px; margin-top:8px;"></div>
+          </div>
+        </div>
+
+        <div id="calcPricingBlocks">
+        <div class="card">
+          <div class="field-row">
+            <div class="field"><label id="callFeeLabel">Виклик, грн</label><input type="number" id="f_callFee" min="0" value="0"></div>
+            <div class="field"><label>Тариф, грн</label><input type="number" id="f_tariff" min="0" value="0"></div>
+          </div>
+        </div>
+
+        <details class="card acc-card">
+          <summary>📦 Обладнання <span id="equipmentSummary" class="acc-summary"></span><span class="acc-chevron">▾</span></summary>
+          <div id="equipmentList" style="margin-top:10px;"></div>
+        </details>
+
+        <details class="card acc-card">
+          <summary>🔌 Кабелі <span id="cablesSummary" class="acc-summary"></span><span class="acc-chevron">▾</span></summary>
+          <div id="cablesList" style="margin-top:10px;"></div>
+        </details>
+
+        <details class="card acc-card">
+          <summary>🔧 Роботи з переліку <span id="presetWorksSummary" class="acc-summary"></span><span class="acc-chevron">▾</span></summary>
+          <div id="presetWorksList" style="margin-top:10px;"></div>
+        </details>
+
+        <details class="card acc-card">
+          <summary>➕ Додаткові роботи <span id="additionalWorkSummary" class="acc-summary"></span><span class="acc-chevron">▾</span></summary>
+          <div style="margin-top:10px;">
+            <div id="additionalWorkList"></div>
+            <button type="button" class="btn btn-sm" id="addWorkBtn">+ Додати роботу</button>
+          </div>
+        </details>
+        </div>
+
+        <details class="card acc-card" id="calcTagsWrap">
+          <summary>🏷️ Теги <span id="tagsSummary" class="acc-summary"></span><span class="acc-chevron">▾</span></summary>
+          <div class="row wrap" id="calcTagChips" style="margin-top:10px;"></div>
+        </details>
+
+        <div class="card">
+          <div class="field">
+            <label class="req">Оплата</label>
+            <select id="f_payment" required>
+              <option value="">— оберіть —</option>
+              <option value="Готівка">Готівка</option>
+              <option value="Безготівка">Безготівка</option>
+              <option value="Змішана">Змішана (частково готівкою)</option>
+              <option value="Безкоштовно">Безкоштовно</option>
+            </select>
+          </div>
+          <!-- NEW: показується лише для "Змішана" — перелік уже вибраних позицій
+               (виклик/обладнання/кабелі/роботи) з перемикачем 💵/💳 на кожну.
+               Розбивка готівка/безготівка рахується сама, вручну нічого
+               вводити не треба. -->
+          <div class="field hidden" id="mixedPaymentWrap">
+            <label>Хто чим платив</label>
+            <div id="mixedPaymentItemsWrap"></div>
+            <div id="mixedPaymentHint" style="font-size:13px; margin-top:8px;"></div>
+          </div>
+          <div class="field">
+            <label>📝 Примітка майстра <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(тільки для вас, у заявку не потрапляє)</span></label>
+            <textarea id="f_masterNote" placeholder="Нотатки для себе — пароль Wi-Fi, схема розкладки кабелю тощо" style="min-height:56px;"></textarea>
+          </div>
+          <div class="field">
+            <label>Примітка (відображається в заявці)</label>
+            <textarea id="f_note" placeholder="Додаткова інформація, геолокація тощо"></textarea>
+          </div>
+        </div>
+
+        <div class="meter">
+          <span class="m-label">Всього</span>
+          <span class="m-value tabular" id="calcTotal">0 грн</span>
+        </div>
+
+
+        <div class="row wrap" style="margin-bottom:8px;">
+          <button type="button" class="btn" style="flex:1;" id="copyTextBtn">📄 Копіювати текст</button>
+          <button type="button" class="btn" style="flex:1;" id="sharePhotoBtn">📤 Надіслати фото</button>
+        </div>
+        <button type="button" class="btn btn-block" id="sendTicketBtn" style="margin-bottom:8px;">📤 Надіслати заявку</button>
+        <button type="button" class="btn btn-block" id="sendToDispatcherBtn" style="margin-bottom:8px;">✈️ Надіслати диспетчеру (Telegram)</button>
+        </div>
+        <button type="button" class="btn btn-accent btn-block" id="saveTicketBtn">Зберегти заявку</button>
+        <button type="button" class="btn btn-block hidden" id="cancelEditBtn" style="margin-top:8px;">Скасувати редагування</button>
+      </div>
+    </section>
+
+    <!-- ===================== ЕКРАН: ЗМІНИ ===================== -->
+    <section id="screen-shifts" class="screen">
+      <div class="datenav">
+        <button class="btn btn-icon" id="prevShiftDayBtn">‹</button>
+        <div class="date-display"><span id="currentShiftDateDisplay">—</span></div>
+        <button class="btn btn-icon" id="shiftCalendarToggleBtn">📅</button>
+        <button class="btn btn-icon" id="nextShiftDayBtn">›</button>
+      </div>
+
+      <div id="shiftCalendarPanel" class="panel hidden">
+        <div class="cal-nav">
+          <button class="btn btn-icon btn-sm" id="shiftCalPrevMonth">‹</button>
+          <span id="shiftCalMonthLabel"></span>
+          <button class="btn btn-icon btn-sm" id="shiftCalNextMonth">›</button>
+        </div>
+        <div class="cal-grid" id="shiftCalGrid"></div>
+      </div>
+
+      <div class="card">
+        <div class="field">
+          <label>Години</label>
+          <input type="number" id="shiftHours" min="0" step="0.5" placeholder="8">
+        </div>
+        <div class="row wrap" style="margin-bottom:12px;">
+          <button type="button" class="btn btn-sm hq-btn" data-h="7">7</button>
+          <button type="button" class="btn btn-sm hq-btn" data-h="7.5">7.5</button>
+          <button type="button" class="btn btn-sm hq-btn" data-h="8">8</button>
+          <button type="button" class="btn btn-sm hq-btn" data-h="8.5">8.5</button>
+          <button type="button" class="btn btn-sm hq-btn" data-h="9">9</button>
+          <button type="button" class="btn btn-sm hq-btn" data-h="9.5">9.5</button>
+          <button type="button" class="btn btn-sm hq-btn" data-h="10">10</button>
+        </div>
+        <div class="field"><label>Напарники</label></div>
+        <div class="coworker-grid" id="coworkerGrid"></div>
+        <button type="button" class="btn btn-accent btn-block" id="addShiftBtn" style="margin-top:14px;">+ Додати зміну</button>
+      </div>
+
+      <div class="screen-section-title">Огляд за місяцями</div>
+      <div class="card">
+        <div class="cal-nav">
+          <button class="btn btn-icon btn-sm" id="statsPrevMonth">‹</button>
+          <span id="statsMonthLabel"></span>
+          <button class="btn btn-icon btn-sm" id="statsNextMonth">›</button>
+        </div>
+        <div class="ychart" id="yearChart"></div>
+        <div class="stat-grid" id="shiftStatGrid" style="margin-top:14px;"></div>
+        <button type="button" class="btn btn-block" id="shareMonthBtn" style="margin-top:12px;">📤 Поділитися звітом за місяць</button>
+        <button type="button" class="btn btn-block" id="tgShiftsReportBtn" style="margin-top:8px;">✈️ Надіслати звіт по змінах у Telegram</button>
+      </div>
+
+      <div class="screen-section-title">Історія за обраний місяць</div>
+      <div class="card" id="shiftHistoryCard"></div>
+    </section>
+
+    <!-- ===================== ЕКРАН: НАЛАШТУВАННЯ ===================== -->
+    <section id="screen-settings" class="screen">
+
+      <div class="card" style="text-align:center; padding:10px; font-size:12.5px; color:var(--text-dim);" id="appVersionLabel">Версія застосунку: …</div>
+
+      <details class="card acc-card">
+        <summary>Теги <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div class="tag-mgmt-list" id="tagMgmtList"></div>
+        <div class="row">
+          <input type="text" id="newTagInput" placeholder="Новий тег">
+          <button class="btn btn-icon" id="addTagBtn">+</button>
+        </div>
+        <button class="btn btn-sm btn-ghost" id="resetTagsBtn" style="margin-top:10px;">Скинути до стандартних</button>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Міста <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Список для підказок при введенні міста в калькуляторі. Вводити вручну все одно можна — підказки лише допомагають.</div>
+        <div class="tag-mgmt-list" id="cityMgmtList"></div>
+        <div class="row">
+          <input type="text" id="newCityInput" placeholder="Нове місто">
+          <button class="btn btn-icon" id="addCityBtn">+</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Вулиці <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Підказки при введенні вулиці в калькуляторі — окремий список для кожного міста, щоб однакові назви в різних містах не плутались.</div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Місто</label>
+          <select id="streetMgmtCitySelect"></select>
+        </div>
+        <div class="tag-mgmt-list" id="streetMgmtList"></div>
+        <div class="row">
+          <input type="text" id="newStreetInput" placeholder="Нова вулиця">
+          <button class="btn btn-icon" id="addStreetBtn">+</button>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost btn-block" id="backfillAddrBtn" style="margin-top:12px;">🔄 Підтягнути з наявних заявок</button>
+        <div style="font-size:11px; color:var(--text-faint); margin-top:6px;">Одноразово збере місто/вулицю з уже збережених заявок у ці довідники — підтягне й заявки, відновлені з таблиць, якщо для них вручну дозаповнити поля «Місто»/«Вулиця» при редагуванні.</div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Напарники <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div class="cw-mgmt-list" id="cwMgmtList"></div>
+        <div class="row">
+          <input type="text" id="newCwInput" placeholder="Ім'я напарника">
+          <button class="btn btn-icon" id="addCwBtn">+</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Майстри (номер договору) <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Літера підставляється в номер договору при підключенні (наприклад, перша літера прізвища). Додайте нового майстра або приберіть того, хто більше не працює.</div>
+        <div id="masterMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+        <div class="row" style="gap:8px;">
+          <input type="text" id="newMasterName" placeholder="Ім'я" style="flex:2;">
+          <input type="text" id="newMasterLetter" placeholder="Літера" maxlength="3" style="flex:1; text-transform:uppercase;">
+          <button class="btn btn-icon" id="addMasterBtn">+</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Матеріали (обладнання в калькуляторі) <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Назва та ціна за замовчуванням. Ціну можна змінити в калькуляторі.</div>
+        <div id="matMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+        <div class="row" style="gap:8px;">
+          <input type="text" id="newMatName" placeholder="Назва" style="flex:2;">
+          <input type="number" id="newMatPrice" placeholder="Ціна" min="0" style="flex:1;">
+          <button class="btn btn-icon" id="addMatBtn">+</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Роботи з переліку (калькулятор) <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Назва та ціна за замовчуванням для розгортаючогося списку робіт. Кількість і ціну можна змінити прямо в заявці.</div>
+        <div id="workMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+        <div class="row" style="gap:8px;">
+          <input type="text" id="newWorkName" placeholder="Назва" style="flex:2;">
+          <input type="number" id="newWorkPrice" placeholder="Ціна" min="0" style="flex:1;">
+          <button class="btn btn-icon" id="addWorkTypeBtn">+</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Типи кабелів (калькулятор) <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Назва і ціна за метр за замовчуванням. Додайте свій тип кабелю (наприклад, вуличний), якщо потрібно — з'явиться в заявці поряд з UTP і Оптикою. Ціну можна змінити прямо в заявці.</div>
+        <div id="cableMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+        <div class="row" style="gap:8px;">
+          <input type="text" id="newCableName" placeholder="Назва (напр. Вуличний)" style="flex:2;">
+          <input type="number" id="newCablePrice" placeholder="Грн/м" min="0" style="flex:1;">
+          <button class="btn btn-icon" id="addCableBtn">+</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Ціни за замовчуванням <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Підставляється автоматично при виборі типу заявки — якщо цього разу інша ціна, просто зміните число в самій заявці.</div>
+        <div class="settings-row">
+          <div><div class="sr-title">Підключення, грн</div></div>
+          <input type="number" id="defaultConnectFeeInput" min="0" style="width:100px; min-height:38px; padding:6px 10px;">
+        </div>
+        <div class="settings-row">
+          <div><div class="sr-title">Тариф підключення, грн</div></div>
+          <input type="number" id="defaultTariffInput" min="0" style="width:100px; min-height:38px; padding:6px 10px;">
+        </div>
+        <div class="settings-row">
+          <div><div class="sr-title">Виклик (ремонт), грн</div></div>
+          <input type="number" id="defaultRepairCallFeeInput" min="0" style="width:100px; min-height:38px; padding:6px 10px;">
+        </div>
+        <div class="settings-row">
+          <div><div class="sr-title">Поріг безкоштовного виклику, грн</div><div class="sr-sub">Лише для ремонту та лише за обладнанням</div></div>
+          <input type="number" id="freeRepairCallThresholdInput" min="0" style="width:100px; min-height:38px; padding:6px 10px;">
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Параметри <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div class="settings-row">
+          <div><div class="sr-title">Ставка, грн/год</div></div>
+          <input type="number" id="hourlyRateInput" style="width:100px; min-height:38px; padding:6px 10px;">
+        </div>
+        <div class="settings-row">
+          <div>
+            <div class="sr-title">Темна тема</div>
+            <div class="sr-desc">Перемикач світла/темна</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="themeSwitch"><span class="track"><span class="thumb"></span></span></label>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>🔒 Захист входу <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Якщо телефон загубиться чи потрапить у чужі руки — без пароля базу абонентів не відкриють. Це захист від чужого погляду на екран, а не від технічного злому.</div>
+        <div class="settings-row">
+          <div>
+            <div class="sr-title">Захист входу</div>
+            <div class="sr-desc" id="appLockStatusDesc">Вимкнено</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="appLockToggle"><span class="track"><span class="thumb"></span></span></label>
+        </div>
+        <button type="button" class="btn btn-block hidden" id="appLockChangePwBtn" style="margin-top:8px;">Змінити пароль</button>
+        <div class="settings-row hidden" id="appLockBiometricRow">
+          <div>
+            <div class="sr-title">Відбиток пальця</div>
+            <div class="sr-desc">Швидкий вхід; якщо не спрацює — пароль</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="appLockBiometricToggle"><span class="track"><span class="thumb"></span></span></label>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Візитка та договір <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Посилання на візитку LNET (сторінка з контактами диспетчера) — вставте сюди URL вашого вже опублікованого сайту-візитки. За цим посиланням формуватиметься QR-код у вкладці «Заявки».</div>
+        <div class="field">
+          <label>URL візитки</label>
+          <input type="text" id="vizitkaUrlInput" placeholder="https://your-vizitka.netlify.app">
+        </div>
+        <div style="font-size:12px; color:var(--text-dim); margin:14px 0 10px;">Посилання на сторінку договору. Це окремий файл (dogovor-view.html) — розмістіть його на GitHub Pages чи Netlify, і вставте сюди адресу. Тоді QR у договорі відкриватиме сторінку з даними абонента замість того, щоб кодувати текст напряму — так QR розпізнається набагато надійніше в будь-якому сканері. Якщо залишити порожнім, QR все одно працюватиме по-старому (текстом).</div>
+        <div class="field">
+          <label>URL сторінки договору</label>
+          <input type="text" id="dogovorUrlInput" placeholder="https://your-dogovor.netlify.app">
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>☎️ Швидкий набір <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Номери диспетчерів чи інших контактів, які часто набираєте. Кнопки з'являться внизу вкладки «Заявки», під візиткою — тап одразу відкриває набір номера.</div>
+        <div id="quickDialMgmtList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+        <div class="row" style="gap:8px;">
+          <input type="text" id="newQuickDialName" placeholder="Ім'я (напр. Диспетчер Оля)" style="flex:1;">
+        </div>
+        <div class="row" style="gap:8px; margin-top:8px;">
+          <input type="tel" id="newQuickDialPhone" placeholder="Номер телефону" style="flex:1;">
+          <button type="button" class="btn btn-icon" id="addQuickDialBtn">+</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Синхронізація — Заявки <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div class="field">
+          <label>URL Apps Script для заявок</label>
+          <input type="text" id="scriptUrlInput" placeholder="https://script.google.com/macros/s/.../exec">
+        </div>
+        <div class="field">
+          <label>Секретний ключ синхронізації <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(один спільний для заявок і змін, опційно)</span></label>
+          <input type="text" id="syncSecretInput" placeholder="напр. будь-який довгий випадковий рядок">
+        </div>
+        <div style="font-size:11px; color:var(--text-faint); margin:-4px 0 10px;">Ключ передається в кожному запиті. Щоб він реально захищав таблицю — додайте перевірку цього ж значення у своєму Apps Script (інакше поле просто ігнорується сервером).</div>
+        <div class="row wrap">
+          <button class="btn" id="loadCloudBtn">☁️ Завантажити з хмари</button>
+          <button class="btn" id="sendAllBtn">⬆️ Відправити всі дані</button>
+          <button class="btn btn-accent btn-block" id="restoreCloudBtn" style="margin-top:8px;">🔄 Відновити дані з таблиці</button>
+        </div>
+        <details class="instructions" style="margin-top:12px;">
+          <summary>Як налаштувати Google Таблицю</summary>
+          <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:8px;">
+            1. Створіть нову Google Таблицю (та/або Google Sheets на Google Drive).<br>
+            2. Розширення → Apps Script → вставте код з кнопки нижче.<br>
+            3. Розгорнути → Нове розгортання → тип «Веб-застосунок» → Виконати від «Я», доступ «Будь-хто».<br>
+            4. Скопіюйте URL і вставте у відповідне поле.<br>
+            5. Аркуші «Заявки» і «Зміни» створяться автоматично при першому записі.<br><br>
+            <strong>Для окремого Excel/Google Sheets для змін:</strong><br>
+            Створіть ще одну таблицю, додайте туди той самий Apps Script і вставте URL нижче.
+          </div>
+          <button type="button" class="btn btn-sm" id="showScriptBtn">📋 Показати код Apps Script</button>
+        </details>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>✈️ Telegram-бот <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:12px;">
+          Необов'язково. Один бот — три різні призначення нижче, кожне вмикається окремо своїм Chat ID. Якщо якесь поле лишити порожнім — відповідна функція просто не працює, решта не постраждає.
+        </div>
+        <div class="field">
+          <label>Токен бота <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(один спільний для всього нижче, від @BotFather)</span></label>
+          <input type="text" id="tgBotTokenInput" placeholder="123456789:AA...">
+        </div>
+
+        <div style="font-weight:700; font-size:13.5px; margin:16px 0 6px;">1️⃣ Диспетчеру — за кнопкою, вручну</div>
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">Кнопка "✈️ Диспетчеру" на заявці (у списку і в калькуляторі) одразу надсилає ТЕКСТ цієї заявки диспетчеру в особисті (без фото — воно й так є в бекап-групі нижче) — без відкриття системного меню "Поділитися". Якщо заповнені обидва диспетчери — при натисканні кнопки застосунок запитає, кому конкретно надіслати (одному з двох чи обом одразу).</div>
+        <div class="field">
+          <label>Ім'я диспетчера 1 <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(для зручності, щоб не плутати)</span></label>
+          <input type="text" id="tgDisp1NameInput" placeholder="напр. Оля">
+        </div>
+        <div class="field">
+          <label>Chat ID диспетчера 1</label>
+          <input type="text" id="tgDisp1ChatIdInput" placeholder="напр. 987654321">
+        </div>
+        <button type="button" class="btn btn-sm btn-block" id="tgTestDisp1Btn" style="margin-top:4px; margin-bottom:14px;">🧪 Перевірити диспетчера 1</button>
+        <div class="field">
+          <label>Ім'я диспетчера 2 <span style="font-size:11px; color:var(--text-faint); font-weight:400;">(необов'язково)</span></label>
+          <input type="text" id="tgDisp2NameInput" placeholder="напр. Ірина">
+        </div>
+        <div class="field">
+          <label>Chat ID диспетчера 2</label>
+          <input type="text" id="tgDisp2ChatIdInput" placeholder="залиште порожнім, якщо диспетчер один">
+        </div>
+        <button type="button" class="btn btn-sm btn-block" id="tgTestDisp2Btn" style="margin-top:4px;">🧪 Перевірити диспетчера 2</button>
+        <div style="font-size:11px; color:var(--text-faint); margin-top:6px;">Якщо впишете сюди й свій особистий Chat ID (той самий, що і в розділі "Місячний звіт" нижче) як одного з "диспетчерів" — копія теж прилітатиме і вам. Спеціальної функції "копія собі" немає — це просто ще один Chat ID у списку.</div>
+
+        <div style="font-weight:700; font-size:13.5px; margin:18px 0 6px;">2️⃣ Резервна копія — тихо, автоматично</div>
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">При збереженні кожної заявки текст і фото додатково тихо відправляються в закриту групу. Фото й далі зберігається на телефоні як звичайно — це лише додаткова копія на випадок, якщо локальна колись загубиться. Якщо локального фото не буде — застосунок сам підтягне його назад із цієї групи.</div>
+        <div class="field">
+          <label>Chat ID закритої групи-архіву</label>
+          <input type="text" id="tgBackupChatIdInput" placeholder="напр. -1001234567890">
+        </div>
+        <button type="button" class="btn btn-sm btn-block" id="tgTestBtn" style="margin-top:4px;">🧪 Перевірити зв'язок з групою</button>
+        <button type="button" class="btn btn-sm btn-block" id="tgBulkExportBtn" style="margin-top:8px;">📤 Вивантажити всі наявні заявки в групу (одноразово)</button>
+        <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Для заявок, які вже є в базі, але ще не потрапили в групу (створені до налаштування бота). Займає час — надсилає по одній заявці з паузою, щоб не впертися в ліміти Telegram. Заявки, які вже позначені ☁️✅, повторно не надсилаються.</div>
+        <button type="button" class="btn btn-sm btn-block" id="tgResyncAllBtn" style="margin-top:10px;">🔄 Перезаписати ВСІ заявки в групі повністю</button>
+        <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Видаляє й наново надсилає геть усі заявки, включно з уже надісланими — щоб у групі точно опинилась актуальна версія кожної (текст + фото + повний JSON-файл). Використовуйте, якщо група збиралась ще до появи JSON-файлу нижче, або якщо просто хочете "почистити й пересинхронізувати" все з нуля.</div>
+        <button type="button" class="btn btn-accent btn-sm btn-block" id="tgRestoreOneBtn" style="margin-top:10px;">♻️ Відновити ОДНУ заявку з Telegram</button>
+        <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Якщо заявку видалили на телефоні (і вона вже випала з Кошика нижче) — її можна повернути з архівної групи: там при кожній заявці лежить файл <span style="font-family:var(--mono); font-size:11px;">ticket-XXXXXXXXXXXXX.json</span> з усіма полями. Натисніть кнопку, вставте вміст цього файлу — і заявка з'явиться в застосунку знову.</div>
+
+        <div style="font-weight:700; font-size:13.5px; margin:18px 0 6px;">3️⃣ Місячний звіт — раз на місяць, автоматично</div>
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:8px;">1-го числа кожного місяця бот сам надсилає вам особисто короткий звіт за щойно завершений місяць: скільки змін/годин, скільки заявок і на яку суму, яке обладнання і скільки встановлено.</div>
+        <div class="field">
+          <label>Ваш особистий Chat ID</label>
+          <input type="text" id="tgMyChatIdInput" placeholder="напр. 123456789">
+        </div>
+        <button type="button" class="btn btn-sm btn-block" id="tgTestMonthlyBtn" style="margin-top:4px;">📊 Надіслати звіт за минулий місяць зараз</button>
+        <div style="font-size:11px; color:var(--text-faint); margin-top:4px;">Той самий Chat ID використовує й кнопка "✈️ Надіслати звіт по змінах у Telegram" на екрані "Зміни" — там можна надіслати звіт саме по змінах за будь-який обраний місяць, коли вам зручно, а не лише 1-го числа.</div>
+
+        <details class="instructions" style="margin-top:16px;">
+          <summary>📖 Детальна інструкція: як усе налаштувати</summary>
+          <div style="font-size:12.5px; color:var(--text-dim); line-height:1.6;">
+            <strong>Крок 1 — створити бота (один раз, обслуговує все три функції):</strong><br>
+            1. У Telegram знайдіть офіційного бота <span style="font-family:var(--mono); font-size:11.5px;">@BotFather</span>.<br>
+            2. Надішліть йому команду <span style="font-family:var(--mono); font-size:11.5px;">/newbot</span>, дайте ім'я і юзернейм (має закінчуватись на "bot").<br>
+            3. BotFather надішле токен виду <span style="font-family:var(--mono); font-size:11.5px;">123456789:AAExxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</span> — скопіюйте у поле "Токен бота" вище.<br><br>
+
+            <strong>Крок 2 — дізнатись Chat ID (для кожного окремо):</strong><br>
+            • <u>Диспетчер:</u> нехай диспетчер відкриє чат з вашим ботом і напише йому будь-що (наприклад "привіт"). Потім відкрийте в браузері (з токеном уже вставленим):<br>
+            <span style="font-family:var(--mono); font-size:11.5px; word-break:break-all;">https://api.telegram.org/bot&lt;ТОКЕН&gt;/getUpdates</span><br>
+            У відповіді знайдіть <span style="font-family:var(--mono); font-size:11.5px;">"from":{"id":987654321</span> — це Chat ID диспетчера (число без мінуса). Якщо диспетчерів двоє — повторіть те саме з другим диспетчером і впишіть обидва ID через кому в поле вище.<br><br>
+            • <u>Група-архів:</u> створіть закриту групу, додайте бота учасником, напишіть у групі будь-яке повідомлення, тим самим способом через <span style="font-family:var(--mono); font-size:11.5px;">getUpdates</span> знайдіть <span style="font-family:var(--mono); font-size:11.5px;">"chat":{"id":-1001234567890</span> — Chat ID групи (з мінусом, для груп завжди від'ємний).<br><br>
+            • <u>Ваш особистий:</u> напишіть боту від свого акаунту, так само гляньте <span style="font-family:var(--mono); font-size:11.5px;">"from":{"id":...}</span> у відповіді — це ваш Chat ID.<br><br>
+
+            <strong>Крок 3 — перевірка:</strong><br>
+            Після заповнення кожної пари полів тисніть відповідну кнопку "🧪 Перевірити" — якщо прийшло тестове повідомлення, все правильно.<br><br>
+
+            <strong>Що можна додати самому (для довідки):</strong><br>
+            Уся логіка живе у функціях <span style="font-family:var(--mono); font-size:11.5px;">sendToTelegramChat()</span>, <span style="font-family:var(--mono); font-size:11.5px;">backupTicketToTelegram()</span> і <span style="font-family:var(--mono); font-size:11.5px;">buildMonthlyTelegramReport()</span> у файлі. Наприклад, щоб додати ще одне авто-повідомлення — можна викликати <span style="font-family:var(--mono); font-size:11.5px;">sendToTelegramChat(chatId, текст)</span> у будь-якому потрібному місці коду (наприклад, після видалення заявки, або коли тег "аварія" додається до заявки).
+          </div>
+        </details>
+        </div>
+      </details>
+
+
+      <details class="card acc-card">
+        <summary>Синхронізація — Зміни (окремий файл) <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12.5px; color:var(--text-dim); margin-bottom:10px;">
+          Необов'язково. Якщо залишити порожнім — зміни будуть синхронізуватися в ту саму таблицю, що й заявки.
+          <br><br>
+          ℹ️ "Відправити всі зміни" надсилає кожну зміну окремим запитом
+          (дублікати за ID скрипт пропустить сам) — масової синхронізації за
+          один запит цей скрипт не підтримує, але працює надійно.
+        </div>
+        <div class="field">
+          <label>URL Apps Script для змін (Google Drive / окремий Excel-файл)</label>
+          <input type="text" id="shiftsScriptUrlInput" placeholder="https://script.google.com/macros/s/.../exec">
+        </div>
+        <div class="row wrap">
+          <button class="btn" id="loadShiftsCloudBtn">☁️ Завантажити зміни з хмари</button>
+          <button class="btn" id="sendShiftsAllBtn">⬆️ Відправити всі зміни</button>
+          <button class="btn btn-accent btn-block" id="restoreShiftsCloudBtn" style="margin-top:8px;">🔄 Відновити зміни з таблиці</button>
+        </div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>🗑️ Кошик (останні видалені) <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">Зберігаються останні 30 видалених заявок. Старіші видаляються остаточно автоматично.</div>
+        <div id="deletedTicketsList"></div>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>Дані <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <button class="btn btn-block" id="exportJsonBtn" style="margin-bottom:10px;">💾 Експорт у JSON (повний бекап: заявки, зміни, налаштування)</button>
+        <button class="btn btn-block" id="importJsonBtn" style="margin-bottom:10px;">📤 Імпорт із JSON</button>
+        <input type="file" id="jsonImportInput" accept=".json,application/json" class="hidden">
+        <button class="btn btn-block" id="exportBtn" style="margin-bottom:10px;">📦 Експорт для NotebookLM</button>
+        <button class="btn btn-block" id="importBtn" style="margin-bottom:10px;">📥 Масовий імпорт заявок</button>
+        <button class="btn btn-block" id="repairTicketsBtn" style="margin-bottom:10px;">🩹 Полагодити зіпсовані записи</button>
+        <button class="btn btn-block" id="dedupTicketsBtn" style="margin-bottom:10px;">🧹 Видалити дублікати заявок</button>
+        <button class="btn btn-block" id="restoreBackupBtn" style="margin-bottom:10px;">♻️ Відновити з автобекапу</button>
+        <button class="btn btn-danger btn-block" id="clearAllBtn">🗑️ Очистити всю базу</button>
+        </div>
+      </details>
+
+      <details class="card acc-card">
+        <summary>📅 Щоденні бекапи <span class="acc-chevron">▾</span></summary>
+        <div style="margin-top:10px;">
+        <div style="font-size:12px; color:var(--text-dim); margin-bottom:10px;">
+          При першому відкритті застосунку за день <strong>автоматично скачується справжній файл</strong> (master-tracker-backup-РРРР-ММ-ДД.json) у папку «Завантаження» на телефоні — саме він переживе очищення кешу/даних сайту чи перевстановлення. Такі файли в «Завантаженнях» самі не видаляються — це реальні файли, час від часу почисти старі вручну.
+          Список нижче — це окрема швидка копія за останні 10 днів усередині самого застосунку (для зручного перегляду й відновлення в один дотик), вона зникне разом з рештою, якщо почистити дані сайту.
+        </div>
+        <div style="font-size:11px; color:var(--text-faint); margin-bottom:10px;">Якщо браузер запитає дозвіл на автозавантаження файлів для цього сайту — дозволь, інакше щоденний файл не збережеться.</div>
+        <div id="dailyBackupList"></div>
+        </div>
+      </details>
+
+    </section>
+
+  </main>
+
+  <nav class="tabbar">
+    <button class="tab-btn active" data-tab="tickets"><span class="icon">🗂️</span>Заявки</button>
+    <button class="tab-btn" data-tab="calculator"><span class="icon">🧮</span>Калькулятор</button>
+    <button class="tab-btn" data-tab="shifts"><span class="icon">🕒</span>Зміни</button>
+    <button class="tab-btn" data-tab="settings"><span class="icon">⚙️</span>Налаштування</button>
+  </nav>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot"></div>
+<div id="cleanupReminderRoot"></div>
+<script src="qrcode.js"></script>
+<script src="js/core-utils.js"></script>
+<script src="js/phone-utils.js"></script>
+<script src="js/data-utils.js"></script>
+<script src="js/finance-utils.js"></script>
+<script src="js/shift-utils.js"></script>
+<script src="js/report-utils.js"></script>
+<script src="js/backup-storage.js"></script>
+<script src="js/ticket-storage.js"></script>
+<script src="js/photo-storage.js"></script>
+<script src="js/local-state-storage.js"></script>
+<script src="js/ticket-state-storage.js"></script>
+<script src="js/apps-script-reference.js"></script>
+<script src="js/settings-render.js"></script>
+<script src="js/calculator-render.js"></script>
+<script src="js/tickets-render.js"></script>
+<script src="js/address-render.js"></script>
+<script src="js/calendar-stats-render.js"></script>
+<script src="js/shift-render.js"></script>
+<script src="js/naryad-render.js"></script>
+<script src="js/settings-catalog-bindings.js"></script>
+<script src="js/settings-local-lists-bindings.js"></script>
+<script src="js/ticket-form-domain.js"></script>
+<script src="app.js"></script>
+<!-- Раніше ці файли дописував у HTML Service Worker під час навігації
+     (sw.js: injectSecurityLayer) — це працювало лише поки SW реально
+     контролював сторінку (не спрацьовувало на першому заході, після
+     жорсткого оновлення повз SW, і на Android при відкритті через
+     content://). Тепер — звичайні статичні <script>, той самий порядок,
+     завжди виконуються. -->
+<script src="js/security-hardening.js"></script>
+<script src="js/security-lock.js"></script>
+<script src="js/security-qr.js"></script>
+<script src="js/security-telegram.js"></script>
+<script src="js/security-backup-encryption.js"></script>
+<script src="js/security-backup-vault-hub.js"></script>
+<script src="js/security-backup-vault.js"></script>
+<script src="js/security-runtime-v65-9.js"></script>
+<script src="js/share-fix-v65-11.js"></script>
+<script src="js/share-photo-picker-v65-12.js"></script>
+<script src="js/share-multi-fix-v65-17-2.js"></script>
+<script src="js/telegram-backup-reliability-v65-13.js"></script>
+<script src="js/photo-data-fetch-v65-14.js"></script>
+<script src="js/security-backup-envelope-guard-v65-17.js"></script>
+<script src="js/security-dom-final-v65-18.js"></script>
+<script src="js/daily-physical-backup-v65-17-3.js"></script>
+<script src="js/security-audit-fixes-v65-18-9.js"></script>
+<script src="js/release-version-v65-17-2.js"></script>
+</body>
+</html>
